@@ -1,10 +1,13 @@
+
 const $ = (id) => document.getElementById(id);
 
 const promptInput = $("prompt");
-const imageInput = $("image");
 const statusBox = $("status");
-let selectedImage = null;
-let musicUrl = null;
+const generateBtn = $("generateText");
+
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 $("template").addEventListener("change", () => {
   if ($("template").value) {
@@ -12,142 +15,132 @@ $("template").addEventListener("change", () => {
   }
 });
 
-imageInput.addEventListener("change", () => {
-  const file = imageInput.files[0];
-  if (!file) return;
+generateBtn.addEventListener("click", async () => {
+  const prompt = promptInput.value.trim();
 
-  if (!file.type.startsWith("image/")) {
-    statusBox.textContent = "Please select an image file.";
+  if (!prompt) {
+    statusBox.textContent = "Please enter a video prompt.";
     return;
   }
 
-  selectedImage = file;
-  $("imagePreview").src = URL.createObjectURL(file);
-  $("imagePreview").hidden = false;
-  statusBox.textContent = "Image selected successfully.";
-});
+  generateBtn.disabled = true;
+  $("preview").hidden = true;
+  $("download").hidden = true;
 
-$("music").addEventListener("change", () => {
-  const file = $("music").files[0];
-  if (!file) return;
+  statusBox.textContent = "Connecting to Magic Hour...";
 
-  if (!file.type.startsWith("audio/")) {
-    statusBox.textContent = "Please select an audio file.";
-    return;
+  try {
+    const form = new FormData();
+    form.append("type", "text");
+    form.append("prompt", prompt);
+    form.append("duration", $("duration").value);
+    form.append("ratio", $("ratio").value);
+
+    const response = await fetch("/api/generate", {
+      method: "POST",
+      body: form
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || "Video generation failed.");
+    }
+
+    if (!result.projectId) {
+      throw new Error("Project ID was not received.");
+    }
+
+    statusBox.textContent = "Video is generating...";
+
+    for (let i = 0; i < 120; i++) {
+      await wait(5000);
+
+      const check = await fetch(
+        "/api/status/" + encodeURIComponent(result.projectId)
+      );
+
+      const data = await check.json();
+
+      if (!check.ok || !data.success) {
+        throw new Error(data.error || "Status check failed.");
+      }
+
+      if (data.videoUrl) {
+        $("preview").src = data.videoUrl;
+        $("preview").hidden = false;
+
+        $("download").href = data.videoUrl;
+        $("download").hidden = false;
+
+        statusBox.textContent = "Video created successfully!";
+        return;
+      }
+
+      if (["failed", "error", "cancelled"].includes(
+        String(data.status).toLowerCase()
+      )) {
+        throw new Error(data.error || "Video generation failed.");
+      }
+
+      statusBox.textContent =
+        "Generating video... " + (data.status || "processing");
+    }
+
+    throw new Error("Video is taking too long. Try again later.");
+
+  } catch (error) {
+    statusBox.textContent = "Error: " + error.message;
+  } finally {
+    generateBtn.disabled = false;
   }
-
-  if (musicUrl) URL.revokeObjectURL(musicUrl);
-  musicUrl = URL.createObjectURL(file);
-  $("musicPreview").src = musicUrl;
-  $("musicPreview").hidden = false;
 });
 
-function loadVoices() {
-  if (!("speechSynthesis" in window)) return;
+$("generateImage").addEventListener("click", () => {
+  statusBox.textContent = "Image-to-Video is not connected yet.";
+});
 
-  const select = $("voiceChoice");
-  const voices = speechSynthesis.getVoices();
+$("image").addEventListener("change", (e) => {
+  const file = e.target.files[0];
 
-  select.innerHTML = '<option value="default">Default voice</option>';
+  if (file) {
+    $("imagePreview").src = URL.createObjectURL(file);
+    $("imagePreview").hidden = false;
+  }
+});
 
-  voices.forEach((voice, index) => {
-    const option = document.createElement("option");
-    option.value = String(index);
-    option.textContent = `${voice.name} (${voice.lang})`;
-    select.appendChild(option);
-  });
-}
+$("music").addEventListener("change", (e) => {
+  const file = e.target.files[0];
 
-if ("speechSynthesis" in window) {
-  loadVoices();
-  speechSynthesis.onvoiceschanged = loadVoices;
-}
+  if (file) {
+    $("musicPreview").src = URL.createObjectURL(file);
+    $("musicPreview").hidden = false;
+  }
+});
 
 $("speak").addEventListener("click", () => {
   const text = $("voiceText").value.trim();
 
   if (!text) {
-    statusBox.textContent = "Please write voice text first.";
+    statusBox.textContent = "Write something for AI Voice.";
     return;
   }
 
   if (!("speechSynthesis" in window)) {
-    statusBox.textContent = "Voice is not supported in this browser.";
+    statusBox.textContent = "Voice is not supported.";
     return;
   }
 
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = "en-US";
   speechSynthesis.cancel();
-
-  const utterance = new SpeechSynthesisUtterance(text);
-  const choice = $("voiceChoice").value;
-  const voices = speechSynthesis.getVoices();
-
-  if (choice !== "default" && voices[Number(choice)]) {
-    utterance.voice = voices[Number(choice)];
-  }
-
-  speechSynthesis.speak(utterance);
+  speechSynthesis.speak(speech);
 });
 
 $("stopVoice").addEventListener("click", () => {
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  if ("speechSynthesis" in window) {
+    speechSynthesis.cancel();
+  }
 });
 
-async function generateVideo(type) {
-  const prompt = promptInput.value.trim();
-
-  if (type === "text" && !prompt) {
-    statusBox.textContent = "Please enter a video prompt.";
-    return;
-  }
-
-  if (type === "image" && !selectedImage) {
-    statusBox.textContent = "Please select an image first.";
-    return;
-  }
-
-  const button = $(type === "text" ? "generateText" : "generateImage");
-  button.disabled = true;
-  $("preview").hidden = true;
-  $("download").hidden = true;
-  statusBox.textContent = "Connecting to AI video service...";
-
-  try {
-    const data = new FormData();
-    data.append("type", type);
-    data.append("prompt", prompt);
-    data.append("duration", $("duration").value);
-    data.append("ratio", $("ratio").value);
-
-    if (type === "image") data.append("image", selectedImage);
-
-    const response = await fetch("/api/generate", {
-      method: "POST",
-      body: data
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.error || "Video generation is unavailable.");
-    }
-
-    if (!result.videoUrl) {
-      throw new Error("The AI service did not return a video.");
-    }
-
-    $("preview").src = result.videoUrl;
-    $("preview").hidden = false;
-    $("download").href = result.videoUrl;
-    $("download").hidden = false;
-    statusBox.textContent = "Video created successfully!";
-
-  } catch (error) {
-    statusBox.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-}
-
-$("generateText").addEventListener("click", () => generateVideo("text"));
-$("generateImage").addEventListener("click", () => generateVideo("image"));
+statusBox.textContent = "KidsVideoAI is ready!";
