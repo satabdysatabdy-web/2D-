@@ -1,22 +1,23 @@
-
-const $ = (id) => document.getElementById(id);
-
-const promptInput = $("prompt");
-const statusBox = $("status");
-const generateBtn = $("generateText");
-
-function wait(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+// --- helpers -------------------------------------------------------------
+async function fetchJSON(url, options = {}) {
+  const res = await fetch(url, options);
+  const text = await res.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`Bad response (${res.status}): ${text.slice(0, 120)}`);
+  }
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
 }
 
-// Cartoon templates
-$("template").addEventListener("change", () => {
-  if ($("template").value) {
-    promptInput.value = $("template").value;
-  }
-});
+// --- previews with URL cleanup ------------------------------------------
+let imageURL = null;
+let musicURL = null;
 
-// Image preview
 $("image").addEventListener("change", (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -26,12 +27,13 @@ $("image").addEventListener("change", (event) => {
     return;
   }
 
-  $("imagePreview").src = URL.createObjectURL(file);
+  if (imageURL) URL.revokeObjectURL(imageURL);
+  imageURL = URL.createObjectURL(file);
+  $("imagePreview").src = imageURL;
   $("imagePreview").hidden = false;
   statusBox.textContent = "Image selected.";
 });
 
-// Music preview
 $("music").addEventListener("change", (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -41,38 +43,41 @@ $("music").addEventListener("change", (event) => {
     return;
   }
 
-  $("musicPreview").src = URL.createObjectURL(file);
+  if (musicURL) URL.revokeObjectURL(musicURL);
+  musicURL = URL.createObjectURL(file);
+  $("musicPreview").src = musicURL;
   $("musicPreview").hidden = false;
 });
 
-// AI Voice
-$("speak").addEventListener("click", () => {
-  const text = $("voiceText").value.trim();
-
-  if (!text) {
-    statusBox.textContent = "Write something first.";
-    return;
+// --- download that actually downloads -----------------------------------
+async function setDownload(url) {
+  const link = $("download");
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error();
+    const blob = await res.blob();
+    const blobURL = URL.createObjectURL(blob);
+    link.href = blobURL;
+    link.download = "kids-video.mp4";
+    // free it after the click fires
+    link.addEventListener("click", () => {
+      setTimeout(() => URL.revokeObjectURL(blobURL), 60_000);
+    }, { once: true });
+  } catch {
+    // fall back to just opening the URL
+    link.href = url;
+    link.removeAttribute("download");
   }
+  link.hidden = false;
+}
 
-  if (!("speechSynthesis" in window)) {
-    statusBox.textContent = "Voice not supported.";
-    return;
-  }
+// --- text to video ------------------------------------------------------
+const POLL_INTERVAL_MS = 5000;
+const POLL_MAX_ATTEMPTS = 120;
+const POLL_MAX_CONSECUTIVE_ERRORS = 5;
 
-  speechSynthesis.cancel();
+let pollAbort = null;
 
-  const speech = new SpeechSynthesisUtterance(text);
-  speech.lang = "en-US";
-  speechSynthesis.speak(speech);
-});
-
-$("stopVoice").addEventListener("click", () => {
-  if ("speechSynthesis" in window) {
-    speechSynthesis.cancel();
-  }
-});
-
-// Text to Video
 generateBtn.addEventListener("click", async () => {
   const prompt = promptInput.value.trim();
 
@@ -84,8 +89,11 @@ generateBtn.addEventListener("click", async () => {
   generateBtn.disabled = true;
   $("preview").hidden = true;
   $("download").hidden = true;
-
   statusBox.textContent = "Connecting to Magic Hour...";
+
+  pollAbort?.abort();
+  pollAbort = new AbortController();
+  const { signal } = pollAbort;
 
   try {
     const form = new FormData();
@@ -94,69 +102,57 @@ generateBtn.addEventListener("click", async () => {
     form.append("duration", $("duration").value);
     form.append("ratio", $("ratio").value);
 
-    const response = await fetch("/api/generate", {
+    const { projectId } = await fetchJSON("/api/generate", {
       method: "POST",
-      body: form
+      body: form,
+      signal,
     });
 
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || "Generation failed.");
-    }
-
-    if (!result.projectId) {
-      throw new Error("Project ID missing.");
-    }
+    if (!projectId) throw new Error("Project ID missing.");
 
     statusBox.textContent = "Video is generating...";
 
-    for (let i = 0; i < 120; i++) {
-      await wait(5000);
+    let consecutiveErrors = 0;
 
-      const check = await fetch(
-        "/api/status/" + encodeURIComponent(result.projectId)
-      );
+    for (let i = 0; i < POLL_MAX_ATTEMPTS; i++) {
+      await wait(POLL_INTERVAL_MS);
+      if (signal.aborted) return;
 
-      const data = await check.json();
-
-      if (!check.ok || !data.success) {
-        throw new Error(data.error || "Status check failed.");
+      let data;
+      try {
+        data = await fetchJSON(
+          "/api/status/" + encodeURIComponent(projectId),
+          { signal }
+        );
+        consecutiveErrors = 0;
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        if (++consecutiveErrors >= POLL_MAX_CONSECUTIVE_ERRORS) throw err;
+        statusBox.textContent = `Retrying status check (${consecutiveErrors})...`;
+        continue;
       }
 
       if (data.videoUrl) {
         $("preview").src = data.videoUrl;
         $("preview").hidden = false;
-
-        $("download").href = data.videoUrl;
-        $("download").hidden = false;
-
+        await setDownload(data.videoUrl);
         statusBox.textContent = "Video created successfully!";
         return;
       }
 
-      if (["failed", "error", "cancelled"].includes(
-        String(data.status).toLowerCase()
-      )) {
+      const state = String(data.status || "").toLowerCase();
+      if (["failed", "error", "cancelled"].includes(state)) {
         throw new Error(data.error || "Video generation failed.");
       }
 
-      statusBox.textContent =
-        "Generating video... " + (data.status || "processing");
+      statusBox.textContent = "Generating video... " + (data.status || "processing");
     }
 
     throw new Error("Video generation timed out.");
-
-  } catch (error) {
-    statusBox.textContent = "Error: " + error.message;
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    statusBox.textContent = "Error: " + err.message;
   } finally {
     generateBtn.disabled = false;
   }
 });
-
-// Image to Video
-$("generateImage").addEventListener("click", () => {
-  statusBox.textContent = "Image-to-Video is not connected yet.";
-});
-
-statusBox.textContent = "KidsVideoAI is ready!";
