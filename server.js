@@ -1,166 +1,133 @@
 
-const $ = (id) => document.getElementById(id);
+const express = require("express");
+const path = require("path");
+const multer = require("multer");
 
-const promptInput = $("prompt");
-const statusBox = $("status");
-const preview = $("preview");
-const download = $("download");
+const app = express();
+const PORT = process.env.PORT || 3000;
+const API_KEY = process.env.KIDSVIDEO_API;
 
-function showStatus(message) {
-  statusBox.textContent = message;
-}
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
 
-function wait(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-// Cartoon templates
-$("template").addEventListener("change", () => {
-  if ($("template").value) {
-    promptInput.value = $("template").value;
-  }
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }
 });
 
-// Image preview
-$("image").addEventListener("change", () => {
-  const file = $("image").files[0];
-  if (!file) return;
-
-  $("imagePreview").src = URL.createObjectURL(file);
-  $("imagePreview").hidden = false;
-  showStatus("Image selected.");
+app.get("/api/health", (req, res) => {
+  res.json({
+    success: true,
+    app: "KidsVideoAI",
+    status: "online",
+    apiConfigured: Boolean(API_KEY)
+  });
 });
 
-// Music preview
-$("music").addEventListener("change", () => {
-  const file = $("music").files[0];
-  if (!file) return;
-
-  $("musicPreview").src = URL.createObjectURL(file);
-  $("musicPreview").hidden = false;
-});
-
-// AI Voice
-$("speak").addEventListener("click", () => {
-  const text = $("voiceText").value.trim();
-
-  if (!text) {
-    showStatus("Please write voice text first.");
-    return;
-  }
-
-  if (!("speechSynthesis" in window)) {
-    showStatus("Voice is not supported.");
-    return;
-  }
-
-  speechSynthesis.cancel();
-
-  const voice = new SpeechSynthesisUtterance(text);
-  voice.lang = "en-US";
-  speechSynthesis.speak(voice);
-});
-
-$("stopVoice").addEventListener("click", () => {
-  if ("speechSynthesis" in window) {
-    speechSynthesis.cancel();
-  }
-});
-
-// Generate Text-to-Video
-async function generateVideo() {
-  const prompt = promptInput.value.trim();
-  const button = $("generateText");
-
-  if (!prompt) {
-    showStatus("Please enter a video prompt.");
-    return;
-  }
-
-  button.disabled = true;
-  preview.hidden = true;
-  download.hidden = true;
-
-  showStatus("Connecting to Magic Hour...");
-
+app.post("/api/generate", upload.single("image"), async (req, res) => {
   try {
-    const form = new FormData();
+    if (!API_KEY) {
+      return res.status(500).json({
+        success: false,
+        error: "KIDSVIDEO_API is missing."
+      });
+    }
 
-    form.append("type", "text");
-    form.append("prompt", prompt);
-    form.append("duration", $("duration").value);
-    form.append("ratio", $("ratio").value);
+    const { type, prompt, duration, ratio } = req.body;
 
-    const response = await fetch("/api/generate", {
-      method: "POST",
-      body: form
+    if (type !== "text") {
+      return res.status(400).json({
+        success: false,
+        error: "Text-to-Video only."
+      });
+    }
+
+    if (!prompt || !prompt.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter a prompt."
+      });
+    }
+
+    const response = await fetch(
+      "https://api.magichour.ai/v1/text-to-video",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${API_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          end_seconds: Math.min(60, Math.max(1, Number(duration) || 5)),
+          aspect_ratio: ["16:9", "9:16", "1:1"].includes(ratio) ? ratio : "9:16",
+          model: "ltx-2.5",
+          resolution: "480p",
+          style: { prompt: prompt.trim() }
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return res.status(response.status).json({
+        success: false,
+        error: data.message || data.error || "Magic Hour request failed."
+      });
+    }
+
+    res.status(202).json({
+      success: true,
+      projectId: data.id,
+      status: data.status || "queued"
     });
 
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || "Video request failed.");
-    }
-
-    if (!result.projectId) {
-      throw new Error("Project ID was not received.");
-    }
-
-    const projectId = result.projectId;
-
-    showStatus("Video is generating. Please wait...");
-
-    // Check video status
-    for (let i = 0; i < 120; i++) {
-      const check = await fetch(
-        "/api/status/" + encodeURIComponent(projectId)
-      );
-
-      const data = await check.json();
-
-      if (!check.ok || !data.success) {
-        throw new Error(data.error || "Status check failed.");
-      }
-
-      if (data.videoUrl) {
-        preview.src = data.videoUrl;
-        preview.hidden = false;
-
-        download.href = data.videoUrl;
-        download.hidden = false;
-
-        showStatus("Video created successfully!");
-        return;
-      }
-
-      const currentStatus = String(data.status || "processing").toLowerCase();
-
-      if (["failed", "error", "cancelled"].includes(currentStatus)) {
-        throw new Error("Video generation failed: " + currentStatus);
-      }
-
-      showStatus(
-        "Generating video... Status: " + currentStatus +
-        " (" + (i + 1) + "/120)"
-      );
-
-      await wait(5000);
-    }
-
-    throw new Error("Video is taking too long. Please try again later.");
-
   } catch (error) {
-    showStatus("Error: " + error.message);
-  } finally {
-    button.disabled = false;
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
   }
-}
-
-$("generateText").addEventListener("click", generateVideo);
-
-// Image-to-Video is not connected yet
-$("generateImage").addEventListener("click", () => {
-  showStatus("Image-to-Video is not connected yet.");
 });
 
-showStatus("KidsVideoAI is ready!");
+app.get("/api/status/:id", async (req, res) => {
+  try {
+    const response = await fetch(
+      `https://api.magichour.ai/v1/video-projects/${encodeURIComponent(req.params.id)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${API_KEY}`
+        }
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return res.status(response.status).json({
+        success: false,
+        error: data.message || "Status check failed."
+      });
+    }
+
+    res.json({
+      success: true,
+      status: data.status,
+      videoUrl: data.downloads?.[0]?.url || null
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+app.get("*", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log("KidsVideoAI running on port " + PORT);
+});
