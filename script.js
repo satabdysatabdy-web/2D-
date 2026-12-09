@@ -1,110 +1,160 @@
 
-const promptInput = document.getElementById("prompt");
-const durationInput = document.getElementById("duration");
-const ratioInput = document.getElementById("ratio");
-const imageInput = document.getElementById("image");
+const $ = (id) => document.getElementById(id);
 
-const statusBox = document.getElementById("status");
-const preview = document.getElementById("preview");
-const download = document.getElementById("download");
-const imagePreview = document.getElementById("imagePreview");
+const generateBtn = $("generateText");
+const promptInput = $("prompt");
+const statusText = $("status");
+const preview = $("preview");
+const download = $("download");
 
-let selectedImage = null;
+function showStatus(message) {
+  statusText.textContent = message;
+}
 
-document.getElementById("sample").onclick = () => {
-  promptInput.value =
-    "Cute baby elephant, funny monkey and little rabbit dancing in a colorful magical forest. Bright colors, happy faces, beautiful 3D kids cartoon animation.";
-};
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
-imageInput.onchange = () => {
-  const file = imageInput.files[0];
-
-  if (!file) return;
-
-  if (!file.type.startsWith("image/")) {
-    statusBox.textContent = "Please select an image.";
-    return;
+// Select cartoon template
+$("template").addEventListener("change", (e) => {
+  if (e.target.value) {
+    promptInput.value = e.target.value;
   }
+});
 
-  selectedImage = file;
-
-  const url = URL.createObjectURL(file);
-  imagePreview.src = url;
-  imagePreview.hidden = false;
-
-  statusBox.textContent = "Image selected successfully.";
-};
-
-async function generateVideo(type) {
+// Generate video
+generateBtn.addEventListener("click", async () => {
   const prompt = promptInput.value.trim();
 
-  if (type === "text" && !prompt) {
-    statusBox.textContent = "Please enter a video prompt.";
+  if (!prompt) {
+    showStatus("Please enter a video prompt.");
     return;
   }
 
-  if (type === "image" && !selectedImage) {
-    statusBox.textContent = "Please select an image first.";
-    return;
-  }
-
-  const button = document.getElementById(
-    type === "text" ? "generateText" : "generateImage"
-  );
-
-  button.disabled = true;
+  generateBtn.disabled = true;
   preview.hidden = true;
   download.hidden = true;
 
-  statusBox.textContent = "Checking AI video engine...";
+  showStatus("Connecting to Magic Hour...");
 
   try {
-    const formData = new FormData();
-
-    formData.append("type", type);
-    formData.append("prompt", prompt);
-    formData.append("duration", durationInput.value);
-    formData.append("ratio", ratioInput.value);
-
-    if (type === "image") {
-      formData.append("image", selectedImage);
-    }
+    const form = new FormData();
+    form.append("type", "text");
+    form.append("prompt", prompt);
+    form.append("duration", $("duration").value);
+    form.append("ratio", $("ratio").value);
 
     const response = await fetch("/api/generate", {
       method: "POST",
-      body: formData
+      body: form
     });
 
     const result = await response.json();
 
-    if (!response.ok) {
-      throw new Error(result.error || "Video generation unavailable.");
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || "Generation failed.");
     }
 
-    if (!result.videoUrl) {
-      throw new Error("AI engine did not return a video.");
+    if (!result.projectId) {
+      throw new Error("No project ID received.");
     }
 
-    preview.src = result.videoUrl;
-    preview.hidden = false;
+    showStatus("Video is generating... Please wait.");
 
-    download.href = result.videoUrl;
-    download.hidden = false;
+    // Check project status
+    for (let i = 0; i < 120; i++) {
+      await wait(5000);
 
-    statusBox.textContent = "Video created successfully!";
+      const check = await fetch(
+        "/api/status/" + encodeURIComponent(result.projectId)
+      );
+
+      const data = await check.json();
+
+      if (!check.ok || !data.success) {
+        throw new Error(data.error || "Status check failed.");
+      }
+
+      if (data.videoUrl) {
+        preview.src = data.videoUrl;
+        preview.hidden = false;
+
+        download.href = data.videoUrl;
+        download.hidden = false;
+
+        showStatus("Video created successfully!");
+        return;
+      }
+
+      if (["failed", "error", "cancelled"].includes(
+        String(data.status).toLowerCase()
+      )) {
+        throw new Error(data.error || "Video generation failed.");
+      }
+
+      showStatus(
+        "Generating video... Status: " + (data.status || "processing")
+      );
+    }
+
+    throw new Error("Video is taking longer than expected. Try again later.");
 
   } catch (error) {
-    statusBox.textContent =
-      "AI engine is not connected yet. " + error.message;
+    showStatus("Error: " + error.message);
   } finally {
-    button.disabled = false;
+    generateBtn.disabled = false;
   }
-}
+});
 
-document.getElementById("generateText").onclick = () => {
-  generateVideo("text");
-};
+// Image preview
+$("image").addEventListener("change", (e) => {
+  const file = e.target.files[0];
 
-document.getElementById("generateImage").onclick = () => {
-  generateVideo("image");
-};
+  if (file) {
+    $("imagePreview").src = URL.createObjectURL(file);
+    $("imagePreview").hidden = false;
+  }
+});
+
+// Image-to-video is not connected in the current server code
+$("generateImage").addEventListener("click", () => {
+  showStatus("Image-to-Video is not connected yet.");
+});
+
+// AI Voice
+$("speak").addEventListener("click", () => {
+  const text = $("voiceText").value.trim();
+
+  if (!text) {
+    showStatus("Write something for AI Voice.");
+    return;
+  }
+
+  if (!("speechSynthesis" in window)) {
+    showStatus("Voice is not supported in this browser.");
+    return;
+  }
+
+  speechSynthesis.cancel();
+
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = "en-US";
+
+  speechSynthesis.speak(speech);
+});
+
+$("stopVoice").addEventListener("click", () => {
+  speechSynthesis.cancel();
+});
+
+// Music preview
+$("music").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+
+  if (file) {
+    $("musicPreview").src = URL.createObjectURL(file);
+    $("musicPreview").hidden = false;
+  }
+});
+
+showStatus("KidsVideoAI is ready!");
