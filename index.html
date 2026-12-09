@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KidsVideo AI</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>🎬 KidsVideo AI</h1>
+  <p>Create Your Own Cartoon Videos</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>✨ Text to Video</h2>
+
+    <textarea id="prompt"
+      placeholder="Describe your cartoon video..."></textarea>
+
+    <label>Video Duration</label>
+    <select id="duration">
+      <option value="5">5 Seconds</option>
+      <option value="10">10 Seconds</option>
+      <option value="30">30 Seconds</option>
+    </select>
+
+    <label>Video Ratio</label>
+    <select id="ratio">
+      <option value="9:16">9:16 YouTube Shorts</option>
+      <option value="16:9">16:9 Landscape</option>
+      <option value="1:1">1:1 Square</option>
+    </select>
+
+    <button id="generateText">Generate Video</button>
+  </section>
+
+  <section class="card">
+    <h2>🏞️ Image to Video</h2>
+
+    <input type="file" id="image" accept="image/*">
+
+    <img id="imagePreview" hidden alt="Selected image">
+
+    <button id="generateImage">Animate Image</button>
+  </section>
+
+  <section class="card">
+    <h2>🌝Video Status</h2>
+
+    <div id="status">Ready to create your video.</div>
+
+    <video id="preview" controls hidden></video>
+
+    <a id="download" hidden download>
+      Download Video
+    </a>
+  </section>
+
+  <section class="card">
+    <h2>⛄Kids Cartoon Prompt</h2>
+
+    <p>
+      Cute baby elephant, funny monkey and little rabbit
+      dancing in a colorful magical forest.
+    </p>
+
+    <button id="sample">Use Sample Prompt</button>
+  </section>
+</main>
+
+<footer>
+  <p>Made with ❤️ KidsVideo AI</p>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>
