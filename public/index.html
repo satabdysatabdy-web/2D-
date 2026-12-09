@@ -1,23 +1,28 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KidsVideo AI</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
+
+  <header class="header">
     <h1>🎬 KidsVideo AI</h1>
     <p>Create magical cartoon videos!</p>
   </header>
 
-  <main>
+  <main class="container">
+
     <section class="card">
       <h2>✨ Text to Video</h2>
+
+      <label for="prompt">Video Description</label>
       <textarea id="prompt" placeholder="Describe your cartoon video..."></textarea>
 
-      <label>Cartoon Templates</label>
+      <label for="template">Cartoon Templates</label>
       <select id="template">
         <option value="">Choose a template</option>
         <option value="Cute baby elephant dancing with a monkey and rabbit in a colorful forest.">Elephant & Friends</option>
@@ -26,14 +31,14 @@
         <option value="A funny monkey and a cute rabbit having an adventure in a rainbow forest.">Monkey Adventure</option>
       </select>
 
-      <label>Video Duration</label>
+      <label for="duration">Video Duration</label>
       <select id="duration">
-        <option value="5">5 seconds</option>
-        <option value="10">10 seconds</option>
-        <option value="30">30 seconds</option>
+        <option value="5">5 Seconds</option>
+        <option value="10">10 Seconds</option>
+        <option value="30">30 Seconds</option>
       </select>
 
-      <label>Video Ratio</label>
+      <label for="ratio">Video Ratio</label>
       <select id="ratio">
         <option value="9:16">9:16 YouTube Shorts</option>
         <option value="16:9">16:9 Landscape</option>
@@ -52,21 +57,21 @@
 
     <section class="card">
       <h2>🎤 AI Voice</h2>
-      <textarea id="voiceText" placeholder="Write something for the cartoon voice..."></textarea>
-      <label>Voice</label>
+      <textarea id="voiceText" placeholder="Write voice text..."></textarea>
+
+      <label for="voiceChoice">Voice</label>
       <select id="voiceChoice">
         <option value="default">Default voice</option>
       </select>
+
       <button id="speak">Play Voice</button>
       <button id="stopVoice" class="secondary">Stop Voice</button>
-      <p class="hint">Uses the voices available on your device/browser.</p>
     </section>
 
     <section class="card">
       <h2>🎵 Background Music</h2>
       <input type="file" id="music" accept="audio/*">
       <audio id="musicPreview" controls hidden></audio>
-      <p class="hint">Choose an audio file to preview your music.</p>
     </section>
 
     <section class="card">
@@ -75,9 +80,12 @@
       <video id="preview" controls hidden></video>
       <a id="download" hidden download="kidsvideo.mp4">Download Video</a>
     </section>
+
   </main>
 
   <footer>Made with ❤️ KidsVideo AI</footer>
+
   <script src="script.js"></script>
 </body>
 </html>
+
