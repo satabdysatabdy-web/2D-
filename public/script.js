@@ -9,7 +9,7 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// Templates
+// Cartoon templates
 $("template").addEventListener("change", () => {
   if ($("template").value) {
     promptInput.value = $("template").value;
@@ -154,7 +154,7 @@ generateBtn.addEventListener("click", async () => {
   }
 });
 
-// Image to Video placeholder
+// Image to Video
 $("generateImage").addEventListener("click", () => {
   statusBox.textContent = "Image-to-Video is not connected yet.";
 });
