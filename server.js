@@ -1,9 +1,13 @@
+
 const express = require("express");
 const multer = require("multer");
 const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -17,46 +21,51 @@ const upload = multer({
   }
 });
 
-app.use(express.static(path.join(__dirname, "public")));
-
 app.get("/api/health", (req, res) => {
   res.json({
     success: true,
     app: "KidsVideo AI",
     status: "online",
-    videoEngine: "not_connected"
+    videoEngine: "ready_for_provider"
   });
 });
 
 app.post("/api/generate", upload.single("image"), async (req, res) => {
-  const { type, prompt, duration, ratio } = req.body;
+  try {
+    const { type, prompt, duration, ratio } = req.body;
 
-  if (!["text", "image"].includes(type)) {
-    return res.status(400).json({
+    if (!["text", "image"].includes(type)) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid generation type."
+      });
+    }
+
+    if (type === "text" && !prompt?.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter a prompt."
+      });
+    }
+
+    if (type === "image" && !req.file) {
+      return res.status(400).json({
+        success: false,
+        error: "Please upload an image."
+      });
+    }
+
+    return res.status(503).json({
       success: false,
-      error: "Invalid generation type."
+      error: "Video provider connection is the next step."
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
     });
   }
-
-  if (type === "text" && !prompt?.trim()) {
-    return res.status(400).json({
-      success: false,
-      error: "Please enter a prompt."
-    });
-  }
-
-  if (type === "image" && !req.file) {
-    return res.status(400).json({
-      success: false,
-      error: "Please upload an image."
-    });
-  }
-
-  // A real AI video provider must be connected here.
-  return res.status(503).json({
-    success: false,
-    error: "AI video API is not connected yet. Add a supported video provider API to enable generation."
-  });
 });
 
 app.get("*", (req, res) => {
